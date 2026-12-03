@@ -128,7 +128,7 @@ reportsRouter.get('/audit-log', allowRoles('ADMIN'), async (req, res) => {
   const items = await db.activityLog.findMany({ include: { user: { select: { name: true, email: true, role: true } } }, orderBy: { createdAt: 'desc' }, take: Math.min(Number(req.query.limit) || 100, 500) });
   res.json(items);
 });
-reportsRouter.post('/daily-close', allowRoles('ADMIN','MANAGER'), async (req, res) => {
+reportsRouter.post('/daily-close', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => {
   const { businessDate, notes } = z.object({ businessDate: z.string().date(), notes: z.string().max(2000).optional() }).parse(req.body);
   const start = day(businessDate), end = new Date(start.getTime()+86400000);
   const existing = await db.dailyAudit.findUnique({ where: { businessDate: start } });

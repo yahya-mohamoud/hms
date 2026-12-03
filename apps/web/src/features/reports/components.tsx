@@ -15,7 +15,7 @@ export function ReportsPage({
 }) {
   const canSeeInsights = ["ADMIN", "MANAGER"].includes(role);
   const canSeeFinancials = ["ADMIN", "MANAGER", "RECEPTIONIST"].includes(role);
-  const canClose = canSeeInsights;
+  const canClose = ["ADMIN", "MANAGER", "RECEPTIONIST"].includes(role);
   const { data: insights, loading } = useLoad<any>(
     canSeeInsights ? "/reports/guest-insights" : null,
   );
