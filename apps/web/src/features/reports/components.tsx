@@ -47,7 +47,7 @@ export function ReportsPage({
       });
       flash(
         report.alreadyClosed
-          ? `Daily close already saved · payments ${money(report.paymentsTotal)}`
+          ? `Daily close updated · payments ${money(report.paymentsTotal)}`
           : `Daily close saved · payments ${money(report.paymentsTotal)}`,
       );
     } catch (e) {

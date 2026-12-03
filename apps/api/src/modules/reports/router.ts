@@ -132,7 +132,6 @@ reportsRouter.post('/daily-close', allowRoles('ADMIN','MANAGER','RECEPTIONIST'),
   const { businessDate, notes } = z.object({ businessDate: z.string().date(), notes: z.string().max(2000).optional() }).parse(req.body);
   const start = day(businessDate), end = new Date(start.getTime()+86400000);
   const existing = await db.dailyAudit.findUnique({ where: { businessDate: start } });
-  if (existing) { res.json({ ...existing, alreadyClosed: true }); return; }
   const [inventory, occupiedStays, arrivals, departures, otherCharges, tenderTotals, deposits, folios, expenses] = await Promise.all([
     db.room.count({ where: { active: true } }),
     db.stay.findMany({ where: { checkInAt: { lt: end }, OR: [{ checkOutAt: null }, { checkOutAt: { gte: end } }] }, select: { roomId: true, nightlyRate: true } }),
@@ -151,8 +150,8 @@ reportsRouter.post('/daily-close', allowRoles('ADMIN','MANAGER','RECEPTIONIST'),
   for (const deposit of deposits) paymentsByMethod[deposit.depositMethod] = (paymentsByMethod[deposit.depositMethod] ?? 0) + Number(deposit.depositAmount);
   const paymentsTotal = Object.values(paymentsByMethod).reduce((total, amount) => total + amount, 0);
   const expensesTotal = Number(expenses._sum.amount ?? 0);
-  const report = await db.dailyAudit.create({ data: {
-    businessDate: start, openingRooms: inventory, occupiedRooms, arrivals, departures,
+  const data = {
+    openingRooms: inventory, occupiedRooms, arrivals, departures,
     roomRevenue, otherRevenue: otherCharges._sum.amount ?? 0, paymentsTotal, outstandingTotal: outstanding,
     expensesTotal, netCash: paymentsTotal - expensesTotal,
     cashPayments: paymentsByMethod.CASH ?? 0,
@@ -164,8 +163,13 @@ reportsRouter.post('/daily-close', allowRoles('ADMIN','MANAGER','RECEPTIONIST'),
     cardPayments: paymentsByMethod.CARD ?? 0, bankTransferPayments: paymentsByMethod.BANK_TRANSFER ?? 0,
     averageDailyRate: occupiedRooms ? roomRevenue / occupiedRooms : 0,
     revenuePerAvailableRoom: inventory ? roomRevenue / inventory : 0,
-    closedById: req.user?.id, notes,
-  } });
-  await logActivity(req, 'daily.close_completed', 'DailyAudit', report.id, { businessDate });
-  res.json(report);
+    closedById: req.user?.id, notes: notes ?? null,
+  };
+  const report = await db.dailyAudit.upsert({
+    where: { businessDate: start },
+    create: { businessDate: start, ...data },
+    update: { ...data, closedAt: new Date() },
+  });
+  await logActivity(req, 'daily.close_completed', 'DailyAudit', report.id, { businessDate, refreshed: Boolean(existing) });
+  res.json({ ...report, alreadyClosed: Boolean(existing) });
 });
