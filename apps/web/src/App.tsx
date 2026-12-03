@@ -89,7 +89,7 @@ export default function App() {
             <Building2 size={18} />
           </div>
           <div>
-            <strong>Jiemodo INN</strong>
+            <strong>Jeimoda Hotel</strong>
             <small>HOTEL DESK</small>
           </div>
           <button

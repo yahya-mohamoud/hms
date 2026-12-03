@@ -21,7 +21,7 @@ services:
       - key: WEB_ORIGIN
         sync: false
       - key: HOTEL_NAME
-        value: Jiemodo INN
+        value: Jeimoda Hotel
       - key: S3_ENDPOINT
         sync: false
       - key: S3_REGION
