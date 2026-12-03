@@ -3,6 +3,7 @@ import { useLoad } from "../../hooks/useLoad";
 import { post, patch, api } from "../../lib/api";
 import { today, shiftMonth, shiftDay, guestName, dateLabel, money, statusLabels } from "../../lib/domain";
 import { type Reservation, type Room, type Guest, type Stay } from "../../types";
+import { GuestImagePicker } from "../../components/GuestImagePicker";
 import { Plus, ChevronLeft, ChevronRight, Search, X, UserRound, Check, Phone, Mail, MapPin, IdCard } from "lucide-react";
 import { useState, useMemo, type FormEvent } from "react";
 
@@ -24,6 +25,7 @@ export function ReservationsPage({
   const [guestNameInput, setGuestNameInput] = useState(""),
     [guestPhoneInput, setGuestPhoneInput] = useState(""),
     [existingGuest, setExistingGuest] = useState<Guest | null>(null);
+  const [reservationGuestImage, setReservationGuestImage] = useState<File | null>(null);
   const from = mode === "month" ? `${month}-01` : today(),
     to =
       mode === "month" ? shiftMonth(month, 1) + "-01" : shiftDay(today(), 31);
@@ -59,7 +61,7 @@ export function ReservationsPage({
     const f = new FormData(form);
     const guestText = guestNameInput.trim().split(/\s+/);
     try {
-      await post("/reservations", {
+      const created = await post<{ guest: Guest }>("/reservations", {
         guestId: existingGuest?.id,
         guest: existingGuest
           ? undefined
@@ -82,7 +84,23 @@ export function ReservationsPage({
           ? String(f.get("groupName")).toUpperCase().replaceAll(" ", "-")
           : undefined,
       });
+      if (reservationGuestImage) {
+        const imageData = new FormData();
+        imageData.set("image", reservationGuestImage);
+        imageData.set("documentType", "OTHER");
+        try {
+          await api(`/guests/${created.guest.id}/documents`, {
+            method: "POST",
+            body: imageData,
+          });
+        } catch {
+          window.dispatchEvent(new CustomEvent("hms:toast", {
+            detail: "Reservation saved, but the ID photo did not upload. Retry from the guest profile.",
+          }));
+        }
+      }
       form.reset();
+      setReservationGuestImage(null);
       setGuestNameInput("");
       setGuestPhoneInput("");
       setExistingGuest(null);
@@ -286,6 +304,9 @@ export function ReservationsPage({
                 setExistingGuest(null);
               }}
             />
+          </Field>
+          <Field label="ID photo (optional)">
+            <GuestImagePicker file={reservationGuestImage} onChange={setReservationGuestImage} />
           </Field>
           {existingGuest ? (
             <div className="guest-match selected">
@@ -1050,12 +1071,7 @@ export function CheckInModal({
             <input name="idNumber" />
           </Field>
           <Field label="ID photo (private)">
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              capture="environment"
-              onChange={(e) => setImage(e.target.files?.[0] ?? null)}
-            />
+            <GuestImagePicker file={image} onChange={setImage} />
           </Field>
         </div>
         <div className="privacy-note">

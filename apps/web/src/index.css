@@ -1890,6 +1890,34 @@ td small { display: block; font-size: 12px; color: #94a3b8; margin-top: 3px; }
   padding-top: 20px;
   border-top: 1px solid #f1f5f9;
 }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.guest-image-picker-actions,
+.guest-image-selected {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.guest-image-selected {
+  justify-content: space-between;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
 .document-upload .section-heading {
   margin-bottom: 14px;
 }

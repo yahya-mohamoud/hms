@@ -3,6 +3,7 @@ import { useLoad } from "../../hooks/useLoad";
 import { api, patch } from "../../lib/api";
 import { guestName, money, dateLabel, statusLabels } from "../../lib/domain";
 import { type Guest } from "../../types";
+import { GuestImagePicker } from "../../components/GuestImagePicker";
 import { Search, ChevronRight, FileText, Plus, Check } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
@@ -296,12 +297,7 @@ export function GuestDocumentUpload({
           </select>
         </Field>
         <Field label="Photo">
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            capture="environment"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
+          <GuestImagePicker file={file} onChange={setFile} />
         </Field>
         <div className="form-actions">
           <button className="secondary-button" disabled={!file || busy}>
