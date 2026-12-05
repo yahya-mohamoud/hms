@@ -3,8 +3,15 @@ import { useLoad } from "../../hooks/useLoad";
 import { post } from "../../lib/api";
 import { guestName, dateLabel, money } from "../../lib/domain";
 import { type Stay } from "../../types";
-import { Plus, CreditCard, Check } from "lucide-react";
+import { Plus, CreditCard, Check, CalendarPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
+
+// Stay checkout values are hotel calendar dates, not instants in the device timezone.
+function addDateOnlyDays(value: string, amount: number) {
+  const date = new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
+}
 
 export function InHousePage({
   openFolio,
@@ -20,6 +27,7 @@ export function InHousePage({
     reload,
   } = useLoad<Stay[]>("/stays/in-house");
   const [checkingOut, setCheckingOut] = useState<Stay | null>(null);
+  const [extending, setExtending] = useState<Stay | null>(null);
   return (
     <>
       <PageTitle
@@ -89,6 +97,12 @@ export function InHousePage({
               <div className="inhouse-actions">
                 <button
                   className="secondary-button"
+                  onClick={() => setExtending(s)}
+                >
+                  <CalendarPlus size={15} /> Extend stay
+                </button>
+                <button
+                  className="secondary-button"
                   onClick={() => openFolio(s)}
                 >
                   <CreditCard size={15} /> Folio
@@ -116,7 +130,108 @@ export function InHousePage({
           flash={flash}
         />
       )}
+      {extending && (
+        <ExtendStayModal
+          stay={extending}
+          onClose={() => setExtending(null)}
+          onExtended={() => {
+            setExtending(null);
+            reload();
+          }}
+          flash={flash}
+        />
+      )}
     </>
+  );
+}
+
+export function ExtendStayModal({
+  stay,
+  onClose,
+  onExtended,
+  flash,
+}: {
+  stay: Stay;
+  onClose: () => void;
+  onExtended: () => void;
+  flash: (message: string) => void;
+}) {
+  const currentCheckout = stay.expectedCheckOut.slice(0, 10);
+  const [newCheckout, setNewCheckout] = useState(addDateOnlyDays(currentCheckout, 1));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const additionalNights = Math.max(
+    0,
+    Math.round(
+      (Date.parse(`${newCheckout}T00:00:00.000Z`) -
+        Date.parse(`${currentCheckout}T00:00:00.000Z`)) /
+        86400000,
+    ),
+  );
+  const additionalCharge =
+    Math.round(Number(stay.nightlyRate) * 100) * additionalNights / 100;
+
+  async function extend(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    if (additionalNights < 1) {
+      setError("Choose a checkout date later than the current date.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await post<{
+        additionalNights: number;
+        chargeAmount: number;
+      }>(`/stays/${stay.id}/extend`, {
+        newExpectedCheckOut: newCheckout,
+      });
+      flash(
+        `Stay extended by ${result.additionalNights} night${result.additionalNights === 1 ? "" : "s"} · ${money(result.chargeAmount)} added to folio`,
+      );
+      onExtended();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not extend stay");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="Extend guest stay"
+      subtitle={`${guestName(stay.guest)} · Room ${stay.room.number}`}
+      onClose={onClose}
+    >
+      <form className="modal-form" onSubmit={extend}>
+        <div className="stay-extension-current">
+          <span>Current expected checkout</span>
+          <strong>{dateLabel(currentCheckout, { year: "numeric", month: "short", day: "numeric" })}</strong>
+        </div>
+        <Field label="New expected checkout">
+          <input
+            type="date"
+            value={newCheckout}
+            min={addDateOnlyDays(currentCheckout, 1)}
+            onChange={(event) => setNewCheckout(event.target.value)}
+            required
+          />
+        </Field>
+        <div className="stay-extension-summary">
+          <span>{additionalNights} additional night{additionalNights === 1 ? "" : "s"}</span>
+          <strong>{money(additionalCharge)} additional room charge</strong>
+          <small>Calculated at {money(stay.nightlyRate)} per night and added to the existing folio.</small>
+        </div>
+        {error && <div className="form-error">{error}</div>}
+        <div className="modal-actions">
+          <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" className="primary-button" disabled={busy || additionalNights < 1}>
+            <CalendarPlus size={16} /> {busy ? "Extending…" : "Confirm extension"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

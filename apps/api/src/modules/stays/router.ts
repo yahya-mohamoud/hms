@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { HttpError } from '../../lib/errors.js';
@@ -78,6 +79,85 @@ staysRouter.post('/:id/move-room', allowRoles('ADMIN','MANAGER','RECEPTIONIST'),
   await logActivity(req, 'stay.room_moved', 'Stay', stay.id, { roomId });
   res.json(stay);
 });
+
+staysRouter.post('/:id/extend', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => {
+  const { newExpectedCheckOut } = z.object({
+    newExpectedCheckOut: z.string().date(),
+  }).parse(req.body);
+  const stayId = String(req.params.id);
+  // Treat YYYY-MM-DD as a hotel calendar date (Africa/Addis_Ababa); UTC midnight
+  // is only its storage representation for PostgreSQL DATE / Prisma @db.Date.
+  const requestedDate = new Date(`${newExpectedCheckOut}T00:00:00.000Z`);
+
+  let result;
+  try {
+    result = await db.$transaction(async tx => {
+      const current = await tx.stay.findUnique({
+        where: { id: stayId },
+        include: { room: true, reservation: true, folio: true },
+      });
+      if (!current || current.status !== 'IN_HOUSE') throw new HttpError(409, 'Only an active in-house stay can be extended');
+
+      const currentCheckout = new Date(current.expectedCheckOut);
+      currentCheckout.setUTCHours(0, 0, 0, 0);
+      if (requestedDate <= currentCheckout) throw new HttpError(400, 'New checkout date must be later than the current expected checkout date');
+      if (!current.folio || current.folio.status !== 'OPEN') throw new HttpError(409, 'This stay does not have an open folio');
+
+      const conflict = await tx.reservation.findFirst({
+        where: {
+          roomId: current.roomId,
+          id: current.reservationId ? { not: current.reservationId } : undefined,
+          status: { notIn: ['CANCELLED', 'NO_SHOW'] },
+          // A reservation arriving on checkout day does not overlap the stay.
+          arrivalDate: { lt: requestedDate },
+          departureDate: { gt: currentCheckout },
+        },
+        select: { id: true, confirmationCode: true, arrivalDate: true },
+      });
+      if (conflict) throw new HttpError(409, `Room ${current.room.number} has a reservation beginning ${conflict.arrivalDate.toISOString().slice(0, 10)} before the requested checkout date`);
+
+      const additionalNights = Math.round((requestedDate.getTime() - currentCheckout.getTime()) / 86400000);
+      const nightlyRateCents = Math.round(Number(current.nightlyRate) * 100);
+      const chargeAmount = Math.round(nightlyRateCents * additionalNights) / 100;
+      const folioItem = await tx.folioItem.create({
+        data: {
+          folioId: current.folio.id,
+          type: 'ROOM_CHARGE',
+          description: `Stay extension · Room ${current.room.number} · ${additionalNights} additional night${additionalNights === 1 ? '' : 's'} (${currentCheckout.toISOString().slice(0, 10)} to ${newExpectedCheckOut})`,
+          quantity: additionalNights,
+          unitPrice: current.nightlyRate,
+          amount: chargeAmount,
+          postedById: req.user?.id,
+        },
+      });
+      const stay = await tx.stay.update({
+        where: { id: current.id },
+        data: { expectedCheckOut: requestedDate },
+        include: { guest: true, room: true },
+      });
+      if (current.reservationId) {
+        await tx.reservation.update({
+          where: { id: current.reservationId },
+          data: { departureDate: requestedDate },
+        });
+      }
+      return { stay, folioItem, additionalNights, chargeAmount };
+    }, { isolationLevel: 'Serializable' });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+      throw new HttpError(409, 'The stay or room reservations changed during this update. Refresh and try again.');
+    }
+    throw error;
+  }
+
+  await logActivity(req, 'stay.extended', 'Stay', stayId, {
+    newExpectedCheckOut,
+    additionalNights: result.additionalNights,
+    chargeAmount: result.chargeAmount,
+  });
+  res.json(result);
+});
+
 staysRouter.post('/:id/check-out', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => {
   const { notes } = z.object({ notes: z.string().max(1000).optional() }).parse(req.body ?? {});
   const stay = await db.$transaction(async tx => {

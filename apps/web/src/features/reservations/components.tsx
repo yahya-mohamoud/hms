@@ -942,6 +942,22 @@ export function CheckInModal({
     reservation?.roomId ?? initialRoomId ?? "",
   );
   const [image, setImage] = useState<File | null>(null);
+  const [guestMode, setGuestMode] = useState<"new" | "existing">("new");
+  const [guestSearch, setGuestSearch] = useState("");
+  const [selectedGuest, setSelectedGuest] = useState<Guest | null>(null);
+  const [guestSelectionError, setGuestSelectionError] = useState("");
+  const [idType, setIdType] = useState("");
+  const [idNumber, setIdNumber] = useState("");
+  const { data: guestMatches, loading: searchingGuests } = useLoad<Guest[]>(
+    !reservation && guestMode === "existing" && guestSearch.trim().length >= 2
+      ? `/guests?q=${encodeURIComponent(guestSearch.trim())}`
+      : null,
+    [guestSearch, guestMode],
+  );
+  const { data: guestDetails, loading: loadingGuestDetails } = useLoad<any>(
+    selectedGuest ? `/guests/${selectedGuest.id}` : null,
+    [selectedGuest?.id],
+  );
   const { data: freeRooms } = useLoad<Room[]>("/rooms");
   const available =
     freeRooms?.filter(
@@ -949,14 +965,18 @@ export function CheckInModal({
     ) ?? [];
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!reservation && guestMode === "existing" && !selectedGuest) {
+      setGuestSelectionError("Search for and select an existing guest first.");
+      return;
+    }
     const form = new FormData(e.currentTarget);
     onSave(async () => {
       const result = await post<{ stay: Stay; guest: Guest }>(
         "/stays/check-in",
         {
           reservationId: reservation?.id,
-          guestId: reservation?.guest.id,
-          guest: reservation
+          guestId: reservation?.guest.id ?? (guestMode === "existing" ? selectedGuest?.id : undefined),
+          guest: reservation || guestMode === "existing"
             ? undefined
             : {
                 firstName: form.get("firstName"),
@@ -967,8 +987,8 @@ export function CheckInModal({
           expectedCheckOut: form.get("departure"),
           nightlyRate: Number(form.get("rate") || 0),
           adults: Number(form.get("adults") || 1),
-          idType: form.get("idType") || undefined,
-          idNumber: form.get("idNumber") || undefined,
+          idType: idType || undefined,
+          idNumber: idNumber || undefined,
         },
       );
       if (image) {
@@ -1004,6 +1024,35 @@ export function CheckInModal({
     >
       <form className="modal-form" onSubmit={submit}>
         {!reservation && (
+          <>
+          <div className="guest-mode-switch" role="group" aria-label="Guest type">
+            <button
+              type="button"
+              className={guestMode === "new" ? "primary-button" : "secondary-button"}
+              aria-pressed={guestMode === "new"}
+              onClick={() => {
+                setGuestMode("new");
+                setSelectedGuest(null);
+                setGuestSelectionError("");
+                setIdType("");
+                setIdNumber("");
+              }}
+            >
+              New guest
+            </button>
+            <button
+              type="button"
+              className={guestMode === "existing" ? "primary-button" : "secondary-button"}
+              aria-pressed={guestMode === "existing"}
+              onClick={() => {
+                setGuestMode("existing");
+                setGuestSelectionError("");
+              }}
+            >
+              Existing guest
+            </button>
+          </div>
+          {guestMode === "new" ? (
           <div className="form-grid two">
             <Field label="First name">
               <input name="firstName" required />
@@ -1015,6 +1064,94 @@ export function CheckInModal({
               <input name="phone" />
             </Field>
           </div>
+          ) : (
+            <div className="existing-guest-checkin">
+              {!selectedGuest ? (
+                <>
+                  <Field label="Find guest by name, phone, or ID number">
+                    <input
+                      type="search"
+                      value={guestSearch}
+                      onChange={(event) => {
+                        setGuestSearch(event.target.value);
+                        setGuestSelectionError("");
+                      }}
+                      placeholder="Start typing at least 2 characters"
+                      autoComplete="off"
+                    />
+                  </Field>
+                  {guestSelectionError && <div className="form-error">{guestSelectionError}</div>}
+                  {searchingGuests && <p className="subtle-copy">Searching guest records…</p>}
+                  {!searchingGuests && guestSearch.trim().length >= 2 && !guestMatches?.length && (
+                    <p className="subtle-copy">No matching guest found. Try another spelling or choose New guest.</p>
+                  )}
+                  {!searchingGuests && !!guestMatches?.length && (
+                    <div className="guest-match-list">
+                      <strong>Select the guest profile to reuse</strong>
+                      {guestMatches.slice(0, 5).map((guest) => (
+                        <button
+                          type="button"
+                          className="guest-match-option"
+                          key={guest.id}
+                          onClick={() => {
+                            setSelectedGuest(guest);
+                            setGuestSelectionError("");
+                            setIdType(guest.idType ?? "");
+                            setIdNumber(guest.idNumber ?? "");
+                          }}
+                        >
+                          <span>
+                            <b>{guestName(guest)}</b>
+                            <small>{guest.phone || "No phone on file"}{guest.idNumber ? ` · ID ${guest.idNumber}` : ""}</small>
+                          </span>
+                          <span className="text-button">Use profile</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="guest-match selected">
+                  <UserRound size={17} />
+                  <span>
+                    <strong>{guestName(selectedGuest)}</strong>
+                    <small>{selectedGuest.phone || "No phone on file"}{selectedGuest.idNumber ? ` · ID ${selectedGuest.idNumber}` : ""}</small>
+                  </span>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => setSelectedGuest(null)}
+                  >
+                    Change
+                  </button>
+                </div>
+              )}
+              {selectedGuest && (
+                <div className="returning-guest-history" aria-live="polite">
+                  {loadingGuestDetails ? (
+                    <span>Loading guest history…</span>
+                  ) : guestDetails ? (
+                    <>
+                      <strong>Previous stays ({guestDetails.stays.length})</strong>
+                      {guestDetails.stays.length ? (
+                        guestDetails.stays.slice(0, 3).map((stay: any) => (
+                          <span key={stay.id}>
+                            {dateLabel(stay.checkInAt)} – {dateLabel(stay.checkOutAt ?? stay.expectedCheckOut)}
+                            {` · Room ${stay.room.number} · ${statusLabels[stay.status] ?? stay.status}`}
+                          </span>
+                        ))
+                      ) : (
+                        <span>No previous stays recorded.</span>
+                      )}
+                    </>
+                  ) : (
+                    <span>Guest profile selected; stay history could not be loaded.</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          </>
         )}
         <Field label="Assign room">
           <select
@@ -1059,7 +1196,7 @@ export function CheckInModal({
             <input name="adults" type="number" min="1" defaultValue="1" />
           </Field>
           <Field label="ID type">
-            <select name="idType">
+            <select name="idType" value={idType} onChange={(event) => setIdType(event.target.value)}>
               <option value="">Choose type</option>
               <option value="NATIONAL_ID">National ID</option>
               <option value="PASSPORT">Passport</option>
@@ -1068,7 +1205,7 @@ export function CheckInModal({
             </select>
           </Field>
           <Field label="ID number">
-            <input name="idNumber" />
+            <input name="idNumber" value={idNumber} onChange={(event) => setIdNumber(event.target.value)} />
           </Field>
           <Field label="ID photo (private)">
             <GuestImagePicker file={image} onChange={setImage} />
