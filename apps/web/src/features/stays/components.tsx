@@ -2,7 +2,7 @@ import { PageTitle, Loading, ErrorPanel, Card, Empty, Badge, Modal, Field } from
 import { useLoad } from "../../hooks/useLoad";
 import { post } from "../../lib/api";
 import { guestName, dateLabel, money } from "../../lib/domain";
-import { type Stay } from "../../types";
+import { type Stay, type RoomAssignment } from "../../types";
 import { Plus, CreditCard, Check, CalendarPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
@@ -26,8 +26,8 @@ export function InHousePage({
     error,
     reload,
   } = useLoad<Stay[]>("/stays/in-house");
-  const [checkingOut, setCheckingOut] = useState<Stay | null>(null);
-  const [extending, setExtending] = useState<Stay | null>(null);
+  const [checkingOut, setCheckingOut] = useState<{ stay: Stay; assignment: RoomAssignment } | null>(null);
+  const [extending, setExtending] = useState<{ stay: Stay; assignment: RoomAssignment } | null>(null);
   return (
     <>
       <PageTitle
@@ -68,19 +68,19 @@ export function InHousePage({
                 <Badge value="OCCUPIED" />
               </div>
               <h3>{guestName(s.guest)}</h3>
-              <span className="inhouse-room">
-                Room {s.room.number} · {s.room.type}
-              </span>
-              <div className="inhouse-dates">
-                <div>
-                  <span>CHECKED IN</span>
-                  <strong>{dateLabel(s.checkInAt)}</strong>
+              {(s.assignments ?? []).map((assignment) => (
+                <div className="stay-assignment-row" key={assignment.id}>
+                  <span className="inhouse-room">Room {assignment.room.number} · {assignment.room.type}</span>
+                  <div className="inhouse-dates">
+                    <div><span>CHECKED IN</span><strong>{dateLabel(assignment.checkInDate)}</strong></div>
+                    <div><span>EXPECTED OUT</span><strong>{dateLabel(assignment.expectedCheckOut)}</strong></div>
+                  </div>
+                  <div className="inhouse-actions">
+                    <button className="secondary-button" onClick={() => setExtending({ stay: s, assignment })}><CalendarPlus size={15} /> Extend room</button>
+                    <button className="small-button" onClick={() => setCheckingOut({ stay: s, assignment })}>Check out room</button>
+                  </div>
                 </div>
-                <div>
-                  <span>EXPECTED OUT</span>
-                  <strong>{dateLabel(s.expectedCheckOut)}</strong>
-                </div>
-              </div>
+              ))}
               <div className="folio-mini">
                 <span>{s.folio?.folioNumber ?? "Folio"} · Balance</span>
                 <strong>
@@ -97,21 +97,9 @@ export function InHousePage({
               <div className="inhouse-actions">
                 <button
                   className="secondary-button"
-                  onClick={() => setExtending(s)}
-                >
-                  <CalendarPlus size={15} /> Extend stay
-                </button>
-                <button
-                  className="secondary-button"
                   onClick={() => openFolio(s)}
                 >
                   <CreditCard size={15} /> Folio
-                </button>
-                <button
-                  className="small-button"
-                  onClick={() => setCheckingOut(s)}
-                >
-                  Check out
                 </button>
               </div>
             </Card>
@@ -120,7 +108,9 @@ export function InHousePage({
       )}
       {checkingOut && (
         <CheckOutModal
-          stay={checkingOut}
+          stay={checkingOut.stay}
+          assignment={checkingOut.assignment}
+          hasOtherRooms={(checkingOut.stay.assignments?.length ?? 1) > 1}
           onClose={() => setCheckingOut(null)}
           onCheckedOut={() => {
             setCheckingOut(null);
@@ -132,7 +122,8 @@ export function InHousePage({
       )}
       {extending && (
         <ExtendStayModal
-          stay={extending}
+          stay={extending.stay}
+          assignment={extending.assignment}
           onClose={() => setExtending(null)}
           onExtended={() => {
             setExtending(null);
@@ -147,16 +138,18 @@ export function InHousePage({
 
 export function ExtendStayModal({
   stay,
+  assignment,
   onClose,
   onExtended,
   flash,
 }: {
   stay: Stay;
+  assignment: RoomAssignment;
   onClose: () => void;
   onExtended: () => void;
   flash: (message: string) => void;
 }) {
-  const currentCheckout = stay.expectedCheckOut.slice(0, 10);
+  const currentCheckout = assignment.expectedCheckOut.slice(0, 10);
   const [newCheckout, setNewCheckout] = useState(addDateOnlyDays(currentCheckout, 1));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -169,7 +162,7 @@ export function ExtendStayModal({
     ),
   );
   const additionalCharge =
-    Math.round(Number(stay.nightlyRate) * 100) * additionalNights / 100;
+    Math.round(Number(assignment.nightlyRate) * 100) * additionalNights / 100;
 
   async function extend(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -183,7 +176,7 @@ export function ExtendStayModal({
       const result = await post<{
         additionalNights: number;
         chargeAmount: number;
-      }>(`/stays/${stay.id}/extend`, {
+      }>(`/stays/${stay.id}/assignments/${assignment.id}/extend`, {
         newExpectedCheckOut: newCheckout,
       });
       flash(
@@ -199,7 +192,7 @@ export function ExtendStayModal({
   return (
     <Modal
       title="Extend guest stay"
-      subtitle={`${guestName(stay.guest)} · Room ${stay.room.number}`}
+      subtitle={`${guestName(stay.guest)} · Room ${assignment.room.number}`}
       onClose={onClose}
     >
       <form className="modal-form" onSubmit={extend}>
@@ -219,7 +212,7 @@ export function ExtendStayModal({
         <div className="stay-extension-summary">
           <span>{additionalNights} additional night{additionalNights === 1 ? "" : "s"}</span>
           <strong>{money(additionalCharge)} additional room charge</strong>
-          <small>Calculated at {money(stay.nightlyRate)} per night and added to the existing folio.</small>
+          <small>Calculated at {money(assignment.nightlyRate)} per night and added to the existing folio.</small>
         </div>
         {error && <div className="form-error">{error}</div>}
         <div className="modal-actions">
@@ -237,12 +230,16 @@ export function ExtendStayModal({
 
 export function CheckOutModal({
   stay,
+  assignment,
+  hasOtherRooms,
   onClose,
   onCheckedOut,
   openFolio,
   flash,
 }: {
   stay: Stay;
+  assignment: RoomAssignment;
+  hasOtherRooms: boolean;
   onClose: () => void;
   onCheckedOut: () => void;
   openFolio: (s: Stay) => void;
@@ -256,7 +253,7 @@ export function CheckOutModal({
   const paid =
     stay.folio?.payments.reduce((n, x) => n + Number(x.amount), 0) ?? 0;
   const balance = charges - paid;
-  const hasOutstanding = balance > 0;
+  const hasOutstanding = !hasOtherRooms && balance !== 0;
   async function checkout(e: FormEvent) {
     e.preventDefault();
     if (hasOutstanding) {
@@ -268,11 +265,11 @@ export function CheckOutModal({
     setBusy(true);
     setError("");
     try {
-      await post(`/stays/${stay.id}/check-out`, {
+      await post(`/stays/${stay.id}/assignments/${assignment.id}/check-out`, {
         notes: notes.trim() || undefined,
       });
       flash(
-        `${guestName(stay.guest)} checked out · Room ${stay.room.number} marked dirty`,
+        `${guestName(stay.guest)} checked out of Room ${assignment.room.number} · room marked dirty`,
       );
       onCheckedOut();
     } catch (err) {
@@ -285,7 +282,7 @@ export function CheckOutModal({
   return (
     <Modal
       title="Guest check-out"
-      subtitle={`${guestName(stay.guest)} · Room ${stay.room.number}`}
+      subtitle={`${guestName(stay.guest)} · Room ${assignment.room.number}`}
       onClose={onClose}
     >
       <form className="modal-form" onSubmit={checkout}>
@@ -297,7 +294,7 @@ export function CheckOutModal({
           </div>
         ) : (
           <div className="card-notice info">
-            <strong>Folio is settled in full</strong>Room {stay.room.number}{" "}
+            <strong>{hasOtherRooms ? "Other rooms remain active" : "Folio is settled in full"}</strong>Room {assignment.room.number}{" "}
             will be marked <strong>Dirty</strong>; staff can mark it free from
             the room board when it is ready.
           </div>

@@ -274,7 +274,7 @@ export function InHouseMini({ openFolio }: { openFolio: (s: Stay) => void }) {
           <span className="mini-stay-name">
             <strong>{guestName(s.guest)}</strong>
             <small>
-              Room {s.room.number} · departs {dateLabel(s.expectedCheckOut)}
+              {s.assignments?.length ? s.assignments.map((assignment) => `Room ${assignment.room.number} · ${dateLabel(assignment.expectedCheckOut)}`).join(" · ") : `Room ${s.room.number} · departs ${dateLabel(s.expectedCheckOut)}`}
             </small>
           </span>
           <ChevronRight size={16} />

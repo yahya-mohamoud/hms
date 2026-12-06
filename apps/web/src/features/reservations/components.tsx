@@ -5,7 +5,7 @@ import { today, shiftMonth, shiftDay, guestName, dateLabel, money, statusLabels 
 import { type Reservation, type Room, type Guest, type Stay } from "../../types";
 import { GuestImagePicker } from "../../components/GuestImagePicker";
 import { Plus, ChevronLeft, ChevronRight, Search, X, UserRound, Check, Phone, Mail, MapPin, IdCard } from "lucide-react";
-import { useState, useMemo, type FormEvent } from "react";
+import { useState, useMemo, useEffect, type FormEvent } from "react";
 
 export function ReservationsPage({
   openCheckIn,
@@ -16,6 +16,7 @@ export function ReservationsPage({
   roomForReservation: Room | null;
   onReservationRoomUsed: () => void;
 }) {
+  const { data: rooms } = useLoad<Room[]>("/rooms");
   const [mode, setMode] = useState<"day" | "month">("day"),
     [month, setMonth] = useState(today().slice(0, 7)),
     [query, setQuery] = useState(""),
@@ -35,7 +36,6 @@ export function ReservationsPage({
     error,
     reload,
   } = useLoad<Reservation[]>(`/reservations?from=${from}&to=${to}`);
-  const { data: rooms } = useLoad<Room[]>("/rooms");
   const lookupQuery = [guestNameInput, guestPhoneInput]
     .filter(Boolean)
     .join(" ")
@@ -809,16 +809,12 @@ export function GuestDetailsModal({
                 <tbody>
                   {data.stays.map((stay: any) => (
                     <tr key={stay.id}>
-                      <td>Room {stay.room.number}</td>
+                      <td>{stay.assignments?.length ? stay.assignments.map((assignment: any) => `Room ${assignment.room.number}`).join(", ") : `Room ${stay.room.number}`}</td>
                       <td>
-                        {dateLabel(stay.checkInAt, {
-                          year: "numeric",
-                          month: "short",
-                          day: "numeric",
-                        })}
+                        {stay.assignments?.length ? stay.assignments.map((assignment: any) => dateLabel(assignment.checkInDate)).join(" · ") : dateLabel(stay.checkInAt, { year: "numeric", month: "short", day: "numeric" })}
                       </td>
                       <td>
-                        {dateLabel(stay.checkOutAt ?? stay.expectedCheckOut, {
+                        {stay.assignments?.length ? stay.assignments.map((assignment: any) => dateLabel(assignment.actualCheckOut ?? assignment.expectedCheckOut)).join(" · ") : dateLabel(stay.checkOutAt ?? stay.expectedCheckOut, {
                           year: "numeric",
                           month: "short",
                           day: "numeric",
@@ -937,10 +933,8 @@ export function CheckInModal({
   onClose: () => void;
   onSave: (a: () => Promise<unknown>, s: string) => void;
 }) {
-  const { data: rooms } = useLoad<Room[]>("/rooms");
-  const [roomId, setRoomId] = useState(
-    reservation?.roomId ?? initialRoomId ?? "",
-  );
+  const firstRoomId = reservation?.roomId ?? initialRoomId ?? "";
+  const [roomAssignments, setRoomAssignments] = useState(() => [{ roomId: firstRoomId, expectedCheckOut: reservation?.departureDate.slice(0, 10) ?? shiftDay(today(), 1), nightlyRate: Number(reservation?.nightlyRate ?? 0) }]);
   const [image, setImage] = useState<File | null>(null);
   const [guestMode, setGuestMode] = useState<"new" | "existing">("new");
   const [guestSearch, setGuestSearch] = useState("");
@@ -963,6 +957,21 @@ export function CheckInModal({
     freeRooms?.filter(
       (r) => !["OCCUPIED", "DIRTY", "OUT_OF_ORDER"].includes(r.status),
     ) ?? [];
+  useEffect(() => {
+    if (!freeRooms) return;
+    setRoomAssignments((current) => {
+      let changed = false;
+      const next = current.map((assignment) => {
+        const room = freeRooms.find((item) => item.id === assignment.roomId);
+        if (room && assignment.nightlyRate === 0 && Number(room.baseRate) > 0) {
+          changed = true;
+          return { ...assignment, nightlyRate: Number(room.baseRate) };
+        }
+        return assignment;
+      });
+      return changed ? next : current;
+    });
+  }, [freeRooms]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!reservation && guestMode === "existing" && !selectedGuest) {
@@ -983,9 +992,10 @@ export function CheckInModal({
                 lastName: form.get("lastName"),
                 phone: form.get("phone"),
               },
-          roomId,
-          expectedCheckOut: form.get("departure"),
-          nightlyRate: Number(form.get("rate") || 0),
+          rooms: roomAssignments.map((assignment) => ({
+            ...assignment,
+            nightlyRate: assignment.nightlyRate,
+          })),
           adults: Number(form.get("adults") || 1),
           idType: idType || undefined,
           idNumber: idNumber || undefined,
@@ -1136,8 +1146,8 @@ export function CheckInModal({
                       {guestDetails.stays.length ? (
                         guestDetails.stays.slice(0, 3).map((stay: any) => (
                           <span key={stay.id}>
-                            {dateLabel(stay.checkInAt)} – {dateLabel(stay.checkOutAt ?? stay.expectedCheckOut)}
-                            {` · Room ${stay.room.number} · ${statusLabels[stay.status] ?? stay.status}`}
+                            {stay.assignments?.length ? stay.assignments.map((assignment: any) => `${dateLabel(assignment.checkInDate)}–${dateLabel(assignment.actualCheckOut ?? assignment.expectedCheckOut)}`).join(" · ") : `${dateLabel(stay.checkInAt)} – ${dateLabel(stay.checkOutAt ?? stay.expectedCheckOut)}`}
+                            {` · ${(stay.assignments?.length ? stay.assignments.map((assignment: any) => `Room ${assignment.room.number} through ${dateLabel(assignment.actualCheckOut ?? assignment.expectedCheckOut)} (${statusLabels[assignment.status] ?? assignment.status})`).join(", ") : `Room ${stay.room.number}`)} · ${statusLabels[stay.status] ?? stay.status}`}
                           </span>
                         ))
                       ) : (
@@ -1153,45 +1163,36 @@ export function CheckInModal({
           )}
           </>
         )}
-        <Field label="Assign room">
-          <select
-            required
-            value={roomId}
-            onChange={(e) => setRoomId(e.target.value)}
-          >
-            <option value="">Choose a room</option>
-            {available.map((r) => (
-              <option value={r.id} key={r.id}>
-                {r.number} · {r.type} · {statusLabels[r.status]}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className="room-assignment-editor">
+          <div className="room-assignment-editor-heading">
+            <strong>Room assignments</strong>
+            <button type="button" className="secondary-button" onClick={() => setRoomAssignments((current) => [...current, { roomId: "", expectedCheckOut: reservation?.departureDate.slice(0, 10) ?? shiftDay(today(), 1), nightlyRate: 0 }])}>Add another room</button>
+          </div>
+          {roomAssignments.map((assignment, index) => (
+            <div className="room-assignment-input" key={index}>
+              <Field label={`Room ${index + 1}`}>
+                <select required value={assignment.roomId} onChange={(event) => {
+                  const selected = event.target.value;
+                  setRoomAssignments((current) => current.map((item, i) => i === index ? { ...item, roomId: selected, nightlyRate: Number(available.find((room) => room.id === selected)?.baseRate ?? 0) } : item));
+                }}>
+                  <option value="">Choose a room</option>
+                  {available.filter((room) => room.id === assignment.roomId || !roomAssignments.some((other, i) => i !== index && other.roomId === room.id)).map((room) => (
+                    <option value={room.id} key={room.id}>{room.number} · {room.type} · {statusLabels[room.status]}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Expected departure">
+                <input type="date" min={shiftDay(today(), 1)} required value={assignment.expectedCheckOut} onChange={(event) => setRoomAssignments((current) => current.map((item, i) => i === index ? { ...item, expectedCheckOut: event.target.value } : item))} />
+              </Field>
+              <Field label="Nightly rate">
+                <input type="number" min="0" step="0.01" required value={assignment.nightlyRate || ""} onChange={(event) => setRoomAssignments((current) => current.map((item, i) => i === index ? { ...item, nightlyRate: Number(event.target.value) } : item))} />
+              </Field>
+              {roomAssignments.length > 1 && <button type="button" className="text-button" onClick={() => setRoomAssignments((current) => current.filter((_, i) => i !== index))}>Remove</button>}
+            </div>
+          ))}
+          {!roomAssignments.length && <p className="subtle-copy">Add a room to continue check-in.</p>}
+        </div>
         <div className="form-grid two">
-          <Field label="Expected departure">
-            <input
-              name="departure"
-              type="date"
-              defaultValue={
-                reservation?.departureDate.slice(0, 10) ?? shiftDay(today(), 1)
-              }
-              required
-            />
-          </Field>
-          <Field label="Nightly rate">
-            <input
-              name="rate"
-              type="number"
-              min="0"
-              step="0.01"
-              defaultValue={Number(
-                reservation?.nightlyRate ??
-                  rooms?.find((r) => r.id === roomId)?.baseRate ??
-                  0,
-              )}
-              required
-            />
-          </Field>
           <Field label="Adults">
             <input name="adults" type="number" min="1" defaultValue="1" />
           </Field>

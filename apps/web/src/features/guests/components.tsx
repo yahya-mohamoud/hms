@@ -153,10 +153,9 @@ export function GuestsPage({ flash }: { flash: (s: string) => void }) {
                       {detail.stays.map((s: any) => (
                         <tr key={s.id}>
                           <td>
-                            {dateLabel(s.checkInAt)} –{" "}
-                            {dateLabel(s.checkOutAt ?? s.expectedCheckOut)}
+                            {s.assignments?.length ? s.assignments.map((assignment: any) => `${dateLabel(assignment.checkInDate)}–${dateLabel(assignment.actualCheckOut ?? assignment.expectedCheckOut)}`).join(" · ") : `${dateLabel(s.checkInAt)}–${dateLabel(s.checkOutAt ?? s.expectedCheckOut)}`}
                           </td>
-                          <td>{s.room.number}</td>
+                          <td>{s.assignments?.length ? s.assignments.map((assignment: any) => `Room ${assignment.room.number}: ${dateLabel(assignment.checkInDate)}–${dateLabel(assignment.actualCheckOut ?? assignment.expectedCheckOut)} (${statusLabels[assignment.status] ?? assignment.status})`).join(" · ") : `Room ${s.room.number}`}</td>
                           <td>
                             <Badge value={s.status} />
                           </td>

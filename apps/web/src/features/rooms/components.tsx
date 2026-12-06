@@ -474,13 +474,14 @@ export function RoomMovePanel({
 }) {
   const { data: stays } = useLoad<Stay[]>("/stays/in-house");
   const { data: rooms } = useLoad<Room[]>("/rooms");
-  const [stayId, setStayId] = useState(""),
+  const [assignmentId, setAssignmentId] = useState(""),
     [roomId, setRoomId] = useState("");
-  const selected = stays?.find((x) => x.id === stayId);
+  const choices = stays?.flatMap((stay) => (stay.assignments ?? []).map((assignment) => ({ stay, assignment }))) ?? [];
+  const selected = choices.find((choice) => choice.assignment.id === assignmentId);
   const eligible =
     rooms?.filter(
       (r) =>
-        r.id !== selected?.room.id &&
+        r.id !== selected?.assignment.roomId &&
         !["OCCUPIED", "DIRTY", "OUT_OF_ORDER"].includes(r.status),
     ) ?? [];
   return (
@@ -492,16 +493,16 @@ export function RoomMovePanel({
       <div className="form-grid">
         <Field label="Current guest">
           <select
-            value={stayId}
+            value={assignmentId}
             onChange={(e) => {
-              setStayId(e.target.value);
+              setAssignmentId(e.target.value);
               setRoomId("");
             }}
           >
             <option value="">Choose an in-house guest</option>
-            {stays?.map((s) => (
-              <option key={s.id} value={s.id}>
-                {guestName(s.guest)} · Room {s.room.number}
+            {choices.map(({ stay, assignment }) => (
+              <option key={assignment.id} value={assignment.id}>
+                {guestName(stay.guest)} · Room {assignment.room.number} · out {assignment.expectedCheckOut.slice(0, 10)}
               </option>
             ))}
           </select>
@@ -519,15 +520,16 @@ export function RoomMovePanel({
         <div className="form-actions">
           <button
             className="primary-button"
-            disabled={!stayId || !roomId}
+            disabled={!selected || !roomId}
             onClick={async () => {
               try {
-                await post(`/stays/${stayId}/move-room`, {
+                await post(`/stays/${selected!.stay.id}/move-room`, {
+                  assignmentId,
                   roomId,
                   reason: "Guest room move",
                 });
                 flash("Guest moved · previous room marked Dirty");
-                setStayId("");
+                setAssignmentId("");
                 setRoomId("");
                 refresh();
               } catch (e) {

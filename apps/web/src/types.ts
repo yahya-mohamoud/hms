@@ -11,6 +11,7 @@ export type Room = {
   stayCount?: number;
   notes?: string | null;
   stays?: Stay[];
+  assignments?: RoomAssignment[];
 };
 
 export type Guest = {
@@ -53,6 +54,7 @@ export type Stay = {
   checkInAt: string;
   expectedCheckOut: string;
   nightlyRate: number | string;
+  assignments?: RoomAssignment[];
   folio?: {
     id: string;
     folioNumber: string;
@@ -61,11 +63,24 @@ export type Stay = {
   } | null;
 };
 
+export type RoomAssignment = {
+  id: string;
+  stayId: string;
+  roomId: string;
+  room: Room;
+  checkInDate: string;
+  expectedCheckOut: string;
+  actualCheckOut?: string | null;
+  status: string;
+  nightlyRate: number | string;
+};
+
 export type Invoice = {
   hotel: string;
   folioNumber: string;
   guest: Guest;
   room: Room;
+  rooms?: { room: Room; checkIn: string; checkOut: string }[];
   checkIn: string;
   checkOut?: string | null;
   items: {

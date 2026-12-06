@@ -38,7 +38,16 @@ export const nav: { label: Page; icon: typeof DoorOpen }[] = [
   { label: "Team", icon: ClipboardList },
 ];
 
-export const today = () => new Date().toLocaleDateString("en-CA");
+export const today = () => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Addis_Ababa",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((value) => value.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
 
 export const money = (value: number | string | undefined) =>
   new Intl.NumberFormat(undefined, {
@@ -85,15 +94,15 @@ export const paymentMethodOptions = [
 ];
 
 export function shiftDay(value: string, amount: number) {
-  const d = new Date(`${value.slice(0, 10)}T12:00:00`);
-  d.setDate(d.getDate() + amount);
-  return d.toLocaleDateString("en-CA");
+  const d = new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + amount);
+  return d.toISOString().slice(0, 10);
 }
 
 export function shiftMonth(value: string, amount: number) {
-  const d = new Date(`${value}-15T12:00:00`);
-  d.setMonth(d.getMonth() + amount);
-  return d.toLocaleDateString("en-CA").slice(0, 7);
+  const d = new Date(`${value}-01T00:00:00.000Z`);
+  d.setUTCMonth(d.getUTCMonth() + amount);
+  return d.toISOString().slice(0, 7);
 }
 
 export function escapeHtml(value: unknown) {
