@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { HttpError } from '../../lib/errors.js';
 import { allowRoles } from '../../middleware/auth.js';
+import { unionNightCount } from '../../lib/date-only.js';
 
 export const guestsRouter = Router();
 guestsRouter.use(allowRoles('ADMIN','MANAGER','RECEPTIONIST'));
@@ -16,10 +17,10 @@ guestsRouter.get('/', async (req, res) => {
 guestsRouter.post('/', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => res.status(201).json(await db.guest.create({ data: guestInput.parse(req.body) })));
 guestsRouter.patch('/:id', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => res.json(await db.guest.update({ where: { id: String(req.params.id) }, data: guestInput.partial().parse(req.body) })));
 guestsRouter.get('/:id', async (req, res) => {
-  const guest = await db.guest.findUnique({ where: { id: String(req.params.id) }, include: { stays: { orderBy: { checkInAt: 'desc' }, include: { room: true, folio: { include: { items: true, payments: true } } } }, reservations: { orderBy: { arrivalDate: 'desc' } }, documents: { select: { id: true, documentType: true, sizeBytes: true, createdAt: true }, orderBy: { createdAt: 'desc' } } } });
+  const guest = await db.guest.findUnique({ where: { id: String(req.params.id) }, include: { stays: { orderBy: { checkInAt: 'desc' }, include: { room: true, assignments: { include: { room: true }, orderBy: { checkInDate: 'asc' } }, folio: { include: { items: true, payments: true } } } }, reservations: { orderBy: { arrivalDate: 'desc' } }, documents: { select: { id: true, documentType: true, sizeBytes: true, createdAt: true }, orderBy: { createdAt: 'desc' } } } });
   if (!guest) throw new HttpError(404, 'Guest not found');
   const completed = guest.stays.filter(s => s.status === 'CHECKED_OUT');
-  const totalNights = completed.reduce((sum, s) => sum + (s.checkOutAt ? Math.max(0, Math.ceil((new Date(s.checkOutAt).getTime() - new Date(s.checkInAt).getTime()) / 86400000)) : 0), 0);
+  const totalNights = completed.reduce((sum, stay) => sum + unionNightCount(stay.assignments.map(assignment => ({ start: assignment.checkInDate, end: assignment.actualCheckOut ?? assignment.expectedCheckOut }))), 0);
   const totalSpent = completed.reduce((sum, s) => sum + (s.folio?.payments.reduce((p, payment) => p + Number(payment.amount), 0) ?? 0), 0);
   const profile = { ...guest } as typeof guest & { insights?: { totalStays: number; totalNights: number; totalSpent: number; lastStayDate: Date | null } };
   if (req.user?.role === 'ADMIN' || req.user?.role === 'MANAGER') profile.insights = { totalStays: completed.length, totalNights, totalSpent, lastStayDate: completed[0]?.checkOutAt ?? null };

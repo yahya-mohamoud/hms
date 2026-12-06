@@ -74,9 +74,9 @@ billingRouter.post('/folio/:id/payments', allowRoles('ADMIN','MANAGER','RECEPTIO
   res.status(201).json(payment);
 });
 billingRouter.get('/folio/:id/invoice', async (req, res) => {
-  const folio = await db.folio.findUnique({ where: { id: String(req.params.id) }, include: { items: true, payments: true, stay: { include: { guest: true, room: true } } } });
+  const folio = await db.folio.findUnique({ where: { id: String(req.params.id) }, include: { items: true, payments: true, stay: { include: { guest: true, room: true, assignments: { include: { room: true }, orderBy: { checkInDate: 'asc' } } } } } });
   if (!folio) throw new HttpError(404, 'Folio not found');
   const total = folio.items.reduce((n, x) => n + Number(x.amount), 0);
   const paid = folio.payments.reduce((n, x) => n + Number(x.amount), 0);
-  res.json({ hotel: process.env.HOTEL_NAME ?? 'Hotel', folioNumber: folio.folioNumber, guest: folio.stay.guest, room: folio.stay.room, checkIn: folio.stay.checkInAt, checkOut: folio.stay.checkOutAt, items: folio.items, payments: folio.payments, total, paid, balance: total - paid });
+  res.json({ hotel: process.env.HOTEL_NAME ?? 'Hotel', folioNumber: folio.folioNumber, guest: folio.stay.guest, room: folio.stay.room, rooms: folio.stay.assignments.map(assignment => ({ room: assignment.room, checkIn: assignment.checkInDate, checkOut: assignment.actualCheckOut ?? assignment.expectedCheckOut })), checkIn: folio.stay.checkInAt, checkOut: folio.stay.checkOutAt, items: folio.items, payments: folio.payments, total, paid, balance: total - paid });
 });

@@ -9,14 +9,23 @@ import { allowRoles } from '../../middleware/auth.js';
 export const roomsRouter = Router();
 roomsRouter.get('/', async (req, res) => {
   const query = { where: { active: true }, orderBy: { number: 'asc' as const } };
-  const rooms = await db.room.findMany({ ...query, include: { stays: { where: { status: 'IN_HOUSE' }, include: { guest: true } }, _count: { select: { stays: true } } } });
-  res.json(rooms.map(({ _count, ...room }) => ({ ...room, stayCount: _count.stays })));
+  const [rooms, historicalAssignments] = await Promise.all([
+    db.room.findMany({ ...query, include: { assignments: { where: { status: 'IN_HOUSE' }, include: { stay: { include: { guest: true } } } } } }),
+    db.roomAssignment.findMany({ select: { roomId: true, stayId: true } }),
+  ]);
+  const staysByRoom = new Map<string, Set<string>>();
+  for (const assignment of historicalAssignments) {
+    const stays = staysByRoom.get(assignment.roomId) ?? new Set<string>();
+    stays.add(assignment.stayId);
+    staysByRoom.set(assignment.roomId, stays);
+  }
+  res.json(rooms.map(({ assignments, ...room }) => ({ ...room, stays: assignments.map(assignment => ({ ...assignment.stay, room })), stayCount: staysByRoom.get(room.id)?.size ?? 0 })));
 });
 roomsRouter.patch('/:id/status', allowRoles('ADMIN', 'MANAGER', 'RECEPTIONIST'), async (req, res) => {
   const { status, notes } = z.object({ status: z.nativeEnum(RoomStatus), notes: z.string().max(500).optional() }).parse(req.body);
   const room = await db.room.findUnique({ where: { id: String(req.params.id) } });
   if (!room) throw new HttpError(404, 'Room not found');
-  if (status === 'AVAILABLE' && await db.stay.findFirst({ where: { roomId: room.id, status: 'IN_HOUSE' } })) throw new HttpError(409, 'An occupied room cannot be marked available');
+  if (status === 'AVAILABLE' && await db.roomAssignment.findFirst({ where: { roomId: room.id, status: 'IN_HOUSE' } })) throw new HttpError(409, 'An occupied room cannot be marked available');
   const updated = await db.room.update({ where: { id: room.id }, data: { status, ...(notes === undefined ? {} : { notes }) } });
   await logActivity(req, 'room.status_updated', 'Room', room.id, { from: room.status, to: status });
   res.json(updated);
@@ -27,7 +36,7 @@ roomsRouter.patch('/:id', allowRoles('ADMIN', 'MANAGER'), async (req, res) => {
   if (!room || !room.active) throw new HttpError(404, 'Room not found');
   const nextType = body.type?.trim() ?? room.type;
   const typeChanged = nextType !== room.type;
-  if (typeChanged && await db.stay.findFirst({ where: { roomId: room.id, status: 'IN_HOUSE' } })) {
+  if (typeChanged && await db.roomAssignment.findFirst({ where: { roomId: room.id, status: 'IN_HOUSE' } })) {
     throw new HttpError(409, 'Check the guest out or move them before changing this room type');
   }
   const patchData = { ...body, ...(body.type === undefined ? {} : { type: nextType }) };

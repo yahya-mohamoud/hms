@@ -4,22 +4,23 @@ import { db } from '../../lib/db.js';
 import { HttpError } from '../../lib/errors.js';
 import { logActivity } from '../../lib/audit.js';
 import { allowRoles } from '../../middleware/auth.js';
+import { hotelDateToday, unionNightCount } from '../../lib/date-only.js';
 
 export const reportsRouter = Router();
 function day(date: string) { return new Date(`${date}T00:00:00.000Z`); }
 reportsRouter.get('/dashboard', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => {
-  const date = typeof req.query.date === 'string' ? req.query.date : new Date().toISOString().slice(0,10);
+  const date = typeof req.query.date === 'string' ? z.string().date().parse(req.query.date) : hotelDateToday();
   const start = day(date), end = new Date(start.getTime() + 86400000);
   const [arrivals, departures, occupied, rooms, inHouse, payments, deposits] = await Promise.all([
     db.reservation.findMany({ where: { arrivalDate: start, status: { in: ['PENDING','CONFIRMED'] } }, include: { guest: true, room: true }, orderBy: { arrivalDate: 'asc' } }),
-    db.stay.findMany({ where: { status: 'IN_HOUSE', expectedCheckOut: start }, include: { guest: true, room: true } }),
+    db.roomAssignment.findMany({ where: { OR: [{ expectedCheckOut: start }, { actualCheckOut: start }] }, include: { room: true, stay: { include: { guest: true } } } }),
     db.room.count({ where: { status: 'OCCUPIED', active: true } }),
     db.room.findMany({ where: { active: true }, orderBy: { number: 'asc' } }),
     db.stay.count({ where: { status: 'IN_HOUSE' } }),
     db.payment.aggregate({ where: { receivedAt: { gte: start, lt: end }, OR: [{ note: null }, { note: { not: 'Reservation deposit' } }] }, _sum: { amount: true } }),
     db.reservation.aggregate({ where: { depositReceivedAt: { gte: start, lt: end }, depositAmount: { gt: 0 } }, _sum: { depositAmount: true } }),
   ]);
-  res.json({ date, arrivals, departures, occupancy: { occupied, total: rooms.length, percent: rooms.length ? Math.round(occupied / rooms.length * 100) : 0 }, inHouse, paymentsToday: Number(payments._sum.amount ?? 0) + Number(deposits._sum.depositAmount ?? 0), rooms });
+  res.json({ date, arrivals, departures: departures.map(assignment => ({ ...assignment, guest: assignment.stay.guest, room: assignment.room, checkInAt: assignment.checkInDate })), occupancy: { occupied, total: rooms.length, percent: rooms.length ? Math.round(occupied / rooms.length * 100) : 0 }, inHouse, paymentsToday: Number(payments._sum.amount ?? 0) + Number(deposits._sum.depositAmount ?? 0), rooms });
 });
 reportsRouter.get('/revenue', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => {
   const d = z.object({ from: z.string().date(), to: z.string().date() }).parse(req.query);
@@ -29,7 +30,7 @@ reportsRouter.get('/revenue', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), asyn
     db.folioItem.findMany({ where: { postedAt: { gte: from, lt: to } }, include: { folio: { include: { stay: { include: { room: true } } } } } }),
     db.payment.findMany({ where: { receivedAt: { gte: from, lt: to }, OR: [{ note: null }, { note: { not: 'Reservation deposit' } }] } }),
     db.reservation.findMany({ where: { depositReceivedAt: { gte: from, lt: to }, depositAmount: { gt: 0 } }, select: { depositAmount: true, depositMethod: true } }),
-    db.stay.findMany({ where: { checkInAt: { lt: to }, OR: [{ checkOutAt: null }, { checkOutAt: { gte: from } }] }, select: { checkInAt: true, checkOutAt: true } }),
+    db.roomAssignment.findMany({ where: { checkInDate: { lt: to }, OR: [{ actualCheckOut: null, expectedCheckOut: { gt: from } }, { actualCheckOut: { gt: from } }] }, select: { checkInDate: true, expectedCheckOut: true, actualCheckOut: true } }),
     db.room.count({ where: { active: true } }),
   ]);
   const roomRevenue = items.filter(i => i.type === 'ROOM_CHARGE').reduce((n,i) => n + Number(i.amount),0);
@@ -48,8 +49,8 @@ reportsRouter.get('/revenue', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), asyn
     OTHER: (paymentTotals.OTHER ?? 0) + (paymentTotals.MOBILE_MONEY ?? 0) + (paymentTotals.CARD ?? 0) + (paymentTotals.BANK_TRANSFER ?? 0),
   };
   const occupiedNights = days.reduce((total,s) => {
-    const start = Math.max(from.getTime(), new Date(s.checkInAt).getTime());
-    const end = Math.min(to.getTime(), s.checkOutAt ? new Date(s.checkOutAt).getTime() : to.getTime());
+    const start = Math.max(from.getTime(), new Date(s.checkInDate).getTime());
+    const end = Math.min(to.getTime(), new Date(s.actualCheckOut ?? s.expectedCheckOut).getTime());
     return total + Math.max(0, Math.ceil((end-start)/86400000));
   },0);
   const availableRoomNights = Math.ceil((to.getTime()-from.getTime())/86400000) * inventory;
@@ -115,10 +116,10 @@ reportsRouter.get('/daily-audits', allowRoles('ADMIN','MANAGER'), async (req, re
   res.json(audits);
 });
 reportsRouter.get('/guest-insights', allowRoles('ADMIN','MANAGER'), async (_req, res) => {
-  const guests = await db.guest.findMany({ include: { stays: { where: { status: 'CHECKED_OUT' }, orderBy: { checkOutAt: 'desc' }, include: { folio: { include: { payments: true } } } } } });
+  const guests = await db.guest.findMany({ include: { stays: { where: { status: 'CHECKED_OUT' }, orderBy: { checkOutAt: 'desc' }, include: { assignments: true, folio: { include: { payments: true } } } } } });
   const ranked = guests.map(g => {
     const stays = g.stays;
-    const nights = stays.reduce((sum,s) => sum + (s.checkOutAt ? Math.max(0, Math.ceil((s.checkOutAt.getTime()-s.checkInAt.getTime())/86400000)) : 0),0);
+    const nights = stays.reduce((sum,stay) => sum + unionNightCount(stay.assignments.map(assignment => ({ start: assignment.checkInDate, end: assignment.actualCheckOut ?? assignment.expectedCheckOut }))),0);
     const revenue = stays.reduce((sum,s) => sum + (s.folio?.payments.reduce((p,x) => p+Number(x.amount),0) ?? 0),0);
     return { id: g.id, name: `${g.firstName} ${g.lastName}`, phone: g.phone, totalStays: stays.length, totalNights: nights, totalSpent: revenue, lastStayDate: stays[0]?.checkOutAt ?? null };
   }).filter(g => g.totalStays > 0);
@@ -134,9 +135,9 @@ reportsRouter.post('/daily-close', allowRoles('ADMIN','MANAGER','RECEPTIONIST'),
   const existing = await db.dailyAudit.findUnique({ where: { businessDate: start } });
   const [inventory, occupiedStays, arrivals, departures, otherCharges, tenderTotals, deposits, folios, expenses] = await Promise.all([
     db.room.count({ where: { active: true } }),
-    db.stay.findMany({ where: { checkInAt: { lt: end }, OR: [{ checkOutAt: null }, { checkOutAt: { gte: end } }] }, select: { roomId: true, nightlyRate: true } }),
-    db.stay.count({ where: { checkInAt: { gte: start, lt: end } } }),
-    db.stay.count({ where: { checkOutAt: { gte: start, lt: end } } }),
+    db.roomAssignment.findMany({ where: { checkInDate: { lte: start }, OR: [{ actualCheckOut: null, expectedCheckOut: { gt: start } }, { actualCheckOut: { gt: start } }] }, select: { roomId: true, nightlyRate: true } }),
+    db.roomAssignment.count({ where: { checkInDate: start } }),
+    db.roomAssignment.count({ where: { actualCheckOut: start } }),
     db.folioItem.aggregate({ where: { type: { not: 'ROOM_CHARGE' }, postedAt: { gte: start, lt: end } }, _sum: { amount: true } }),
     db.payment.groupBy({ by: ['method'], where: { receivedAt: { gte: start, lt: end }, OR: [{ note: null }, { note: { not: 'Reservation deposit' } }] }, _sum: { amount: true } }),
     db.reservation.findMany({ where: { depositReceivedAt: { gte: start, lt: end }, depositAmount: { gt: 0 } }, select: { depositAmount: true, depositMethod: true } }),
@@ -144,8 +145,8 @@ reportsRouter.post('/daily-close', allowRoles('ADMIN','MANAGER','RECEPTIONIST'),
     db.expense.aggregate({ where: { expenseDate: start, voidedAt: null }, _sum: { amount: true } }),
   ]);
   const outstanding = folios.reduce((total,f) => total + f.items.reduce((n,i) => n+Number(i.amount),0) - f.payments.reduce((n,p) => n+Number(p.amount),0),0);
-  const roomRevenue = occupiedStays.reduce((total, stay) => total + Number(stay.nightlyRate), 0);
-  const occupiedRooms = new Set(occupiedStays.map(stay => stay.roomId)).size;
+  const roomRevenue = occupiedStays.reduce((total, assignment) => total + Number(assignment.nightlyRate), 0);
+  const occupiedRooms = new Set(occupiedStays.map(assignment => assignment.roomId)).size;
   const paymentsByMethod = Object.fromEntries(tenderTotals.map(row => [row.method, Number(row._sum.amount ?? 0)]));
   for (const deposit of deposits) paymentsByMethod[deposit.depositMethod] = (paymentsByMethod[deposit.depositMethod] ?? 0) + Number(deposit.depositAmount);
   const paymentsTotal = Object.values(paymentsByMethod).reduce((total, amount) => total + amount, 0);

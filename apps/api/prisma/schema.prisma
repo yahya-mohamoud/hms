@@ -115,6 +115,7 @@ model Room {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   stays       Stay[]
+  assignments RoomAssignment[]
   tasks       HousekeepingTask[]
   reservations Reservation[]
   movesFrom  RoomMove[]    @relation("RoomMoveFrom")
@@ -192,9 +193,30 @@ model Stay {
   notes          String?
   folio          Folio?
   roomMoves      RoomMove[]
+  assignments    RoomAssignment[]
 
   @@index([guestId, checkOutAt])
   @@index([roomId, status])
+}
+
+// Occupancy is tracked per room assignment. Legacy Stay room/date/rate fields
+// remain as a compatibility summary for older screens and reports.
+model RoomAssignment {
+  id                 String     @id @default(cuid())
+  stayId             String
+  stay               Stay       @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  roomId             String
+  room               Room       @relation(fields: [roomId], references: [id])
+  checkInDate        DateTime   @db.Date
+  expectedCheckOut   DateTime   @db.Date
+  actualCheckOut     DateTime?  @db.Date
+  status             StayStatus @default(IN_HOUSE)
+  nightlyRate        Decimal    @db.Decimal(10, 2)
+  createdAt          DateTime   @default(now())
+  folioItems         FolioItem[]
+
+  @@index([stayId, status])
+  @@index([roomId, status, checkInDate, expectedCheckOut])
 }
 
 model RoomMove {
@@ -232,8 +254,11 @@ model FolioItem {
   amount      Decimal       @db.Decimal(10, 2)
   postedAt    DateTime      @default(now())
   postedById  String?
+  roomAssignmentId String?
+  roomAssignment RoomAssignment? @relation(fields: [roomAssignmentId], references: [id], onDelete: SetNull)
 
   @@index([folioId, postedAt])
+  @@index([roomAssignmentId])
 }
 
 model Payment {
