@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { BookingSource, PaymentMethod, ReservationStatus } from '@prisma/client';
+import { BookingSource, IdDocumentType, PaymentMethod, ReservationStatus } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { HttpError } from '../../lib/errors.js';
@@ -13,7 +13,7 @@ const cents = (amount: number) => Math.round(amount * 100);
 const moneySchema = z.number().nonnegative().refine(amount => Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-8, 'Use no more than two decimal places');
 const dateOnly = z.string().date().transform(value => new Date(`${value}T00:00:00.000Z`));
 const stayNights = (arrival: Date, departure: Date) => Math.max(1, Math.round((departure.getTime() - arrival.getTime()) / 86400000));
-const input = z.object({ guestId: z.string().optional(), guest: z.object({ firstName: z.string().min(1), lastName: z.string().min(1), phone: z.string().optional(), nationality: z.string().optional() }).optional(), source: z.nativeEnum(BookingSource), groupCode: z.string().max(40).optional(), groupName: z.string().max(100).optional(), arrivalDate: dateOnly, departureDate: dateOnly, adults: z.number().int().min(1).default(1), children: z.number().int().min(0).default(0), roomType: z.string().optional(), roomId: z.string().optional(), nightlyRate: moneySchema, depositAmount: moneySchema.default(0), depositMethod: z.nativeEnum(PaymentMethod).default('CASH'), notes: z.string().max(2000).optional() }).refine(d => d.arrivalDate < d.departureDate, 'Departure must be after arrival').refine(d => cents(d.depositAmount) <= cents(d.nightlyRate) * stayNights(d.arrivalDate,d.departureDate), 'Deposit cannot exceed the total room charge').refine(d => !!d.guestId || !!d.guest, 'Choose or add a guest');
+const input = z.object({ guestId: z.string().optional(), guest: z.object({ firstName: z.string().min(1), lastName: z.string().min(1), phone: z.string().optional(), nationality: z.string().optional(), idType: z.nativeEnum(IdDocumentType).optional(), idNumber: z.string().max(100).optional() }).optional(), source: z.nativeEnum(BookingSource), groupCode: z.string().max(40).optional(), groupName: z.string().max(100).optional(), arrivalDate: dateOnly, departureDate: dateOnly, adults: z.number().int().min(1).default(1), children: z.number().int().min(0).default(0), roomType: z.string().optional(), roomId: z.string().optional(), nightlyRate: moneySchema, depositAmount: moneySchema.default(0), depositMethod: z.nativeEnum(PaymentMethod).default('CASH'), notes: z.string().max(2000).optional() }).refine(d => d.arrivalDate < d.departureDate, 'Departure must be after arrival').refine(d => cents(d.depositAmount) <= cents(d.nightlyRate) * stayNights(d.arrivalDate,d.departureDate), 'Deposit cannot exceed the total room charge').refine(d => !!d.guestId || !!d.guest, 'Choose or add a guest');
 const code = () => `H${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2,5).toUpperCase()}`;
 
 reservationsRouter.get('/', async (req, res) => {

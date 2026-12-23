@@ -27,6 +27,8 @@ export function ReservationsPage({
     [guestPhoneInput, setGuestPhoneInput] = useState(""),
     [existingGuest, setExistingGuest] = useState<Guest | null>(null);
   const [reservationGuestImage, setReservationGuestImage] = useState<File | null>(null);
+  const [reservationIdType, setReservationIdType] = useState("");
+  const [reservationIdNumber, setReservationIdNumber] = useState("");
   const from = mode === "month" ? `${month}-01` : today(),
     to =
       mode === "month" ? shiftMonth(month, 1) + "-01" : shiftDay(today(), 31);
@@ -69,6 +71,8 @@ export function ReservationsPage({
               firstName: guestText[0],
               lastName: guestText.slice(1).join(" ") || "Guest",
               phone: guestPhoneInput || undefined,
+              idType: reservationIdType || undefined,
+              idNumber: reservationIdNumber || undefined,
             },
         source: f.get("source"),
         arrivalDate: f.get("arrival"),
@@ -87,7 +91,7 @@ export function ReservationsPage({
       if (reservationGuestImage) {
         const imageData = new FormData();
         imageData.set("image", reservationGuestImage);
-        imageData.set("documentType", "OTHER");
+        imageData.set("documentType", reservationIdType || "OTHER");
         try {
           await api(`/guests/${created.guest.id}/documents`, {
             method: "POST",
@@ -104,6 +108,8 @@ export function ReservationsPage({
       setGuestNameInput("");
       setGuestPhoneInput("");
       setExistingGuest(null);
+      setReservationIdType("");
+      setReservationIdNumber("");
       onReservationRoomUsed();
       reload();
       window.dispatchEvent(
@@ -291,6 +297,8 @@ export function ReservationsPage({
               onChange={(e) => {
                 setGuestNameInput(e.target.value);
                 setExistingGuest(null);
+                setReservationIdType("");
+                setReservationIdNumber("");
               }}
             />
           </Field>
@@ -302,12 +310,31 @@ export function ReservationsPage({
               onChange={(e) => {
                 setGuestPhoneInput(e.target.value);
                 setExistingGuest(null);
+                setReservationIdType("");
+                setReservationIdNumber("");
               }}
             />
           </Field>
           <Field label="ID photo (optional)">
             <GuestImagePicker file={reservationGuestImage} onChange={setReservationGuestImage} />
           </Field>
+          {!existingGuest && (
+            <>
+              <Field label="ID type">
+                <select value={reservationIdType} onChange={(event) => setReservationIdType(event.target.value)}>
+                  <option value="">Not recorded</option>
+                  <option value="NATIONAL_ID">National ID</option>
+                  <option value="PASSPORT">Passport</option>
+                  <option value="DRIVERS_LICENSE">Driver's license</option>
+                  <option value="EMPLOYEE_ID">Employee ID</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </Field>
+              <Field label="ID number">
+                <input value={reservationIdNumber} onChange={(event) => setReservationIdNumber(event.target.value)} />
+              </Field>
+            </>
+          )}
           {existingGuest ? (
             <div className="guest-match selected">
               <UserRound size={16} />
@@ -323,7 +350,11 @@ export function ReservationsPage({
               <button
                 type="button"
                 className="text-button"
-                onClick={() => setExistingGuest(null)}
+                onClick={() => {
+                  setExistingGuest(null);
+                  setReservationIdType("");
+                  setReservationIdNumber("");
+                }}
               >
                 Change
               </button>
@@ -343,6 +374,8 @@ export function ReservationsPage({
                       setExistingGuest(g);
                       setGuestNameInput(guestName(g));
                       setGuestPhoneInput(g.phone ?? "");
+                      setReservationIdType(g.idType ?? "");
+                      setReservationIdNumber(g.idNumber ?? "");
                     }}
                   >
                     <span>
@@ -759,7 +792,7 @@ export function GuestDetailsModal({
               <span>
                 <small>ID details</small>
                 <strong>
-                  {[data.idType?.replaceAll("_", " "), data.idNumber]
+                  {[data.idType ? statusLabels[data.idType] ?? data.idType : undefined, data.idNumber]
                     .filter(Boolean)
                     .join(" · ") || "Not provided"}
                 </strong>
@@ -1202,6 +1235,7 @@ export function CheckInModal({
               <option value="NATIONAL_ID">National ID</option>
               <option value="PASSPORT">Passport</option>
               <option value="DRIVERS_LICENSE">Driver's license</option>
+              <option value="EMPLOYEE_ID">Employee ID</option>
               <option value="OTHER">Other</option>
             </select>
           </Field>

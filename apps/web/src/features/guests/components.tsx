@@ -292,6 +292,7 @@ export function GuestDocumentUpload({
             <option value="NATIONAL_ID">National ID</option>
             <option value="PASSPORT">Passport</option>
             <option value="DRIVERS_LICENSE">Driver's license</option>
+            <option value="EMPLOYEE_ID">Employee ID</option>
             <option value="OTHER">Other</option>
           </select>
         </Field>
@@ -373,6 +374,7 @@ export function GuestEditModal({
               <option value="NATIONAL_ID">National ID</option>
               <option value="PASSPORT">Passport</option>
               <option value="DRIVERS_LICENSE">Driver's license</option>
+              <option value="EMPLOYEE_ID">Employee ID</option>
               <option value="OTHER">Other</option>
             </select>
           </Field>

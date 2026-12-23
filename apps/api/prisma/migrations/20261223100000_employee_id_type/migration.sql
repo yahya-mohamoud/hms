@@ -1,0 +1,1 @@
+ALTER TYPE "IdDocumentType" ADD VALUE 'EMPLOYEE_ID';

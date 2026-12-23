@@ -22,7 +22,7 @@ documentsRouter.post('/:guestId/documents', allowRoles('ADMIN','MANAGER','RECEPT
   if (!env.S3_BUCKET) throw new HttpError(503, 'Private ID image storage is not configured');
   const file = req.file;
   if (!file) throw new HttpError(400, 'Choose an ID image');
-  const { documentType } = z.object({ documentType: z.enum(['NATIONAL_ID','PASSPORT','DRIVERS_LICENSE','OTHER']).default('OTHER') }).parse(req.body);
+  const { documentType } = z.object({ documentType: z.enum(['NATIONAL_ID','PASSPORT','DRIVERS_LICENSE','EMPLOYEE_ID','OTHER']).default('OTHER') }).parse(req.body);
   if (!await db.guest.findUnique({ where: { id: req.params.guestId as string }, select: { id: true } })) throw new HttpError(404, 'Guest not found');
   let output: Buffer | undefined;
   for (const width of [1000, 900, 800, 700, 600, 500, 400]) {

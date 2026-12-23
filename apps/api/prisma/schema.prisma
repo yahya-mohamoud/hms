@@ -83,6 +83,7 @@ enum IdDocumentType {
   NATIONAL_ID
   PASSPORT
   DRIVERS_LICENSE
+  EMPLOYEE_ID
   OTHER
 }
 

@@ -11,7 +11,7 @@ function day(date: string) { return new Date(`${date}T00:00:00.000Z`); }
 reportsRouter.get('/dashboard', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => {
   const date = typeof req.query.date === 'string' ? z.string().date().parse(req.query.date) : hotelDateToday();
   const start = day(date), end = new Date(start.getTime() + 86400000);
-  const [arrivals, departures, occupied, rooms, inHouse, payments, deposits] = await Promise.all([
+  const [arrivals, departures, occupied, rooms, inHouse, payments, deposits, datedAssignments] = await Promise.all([
     db.reservation.findMany({ where: { arrivalDate: start, status: { in: ['PENDING','CONFIRMED'] } }, include: { guest: true, room: true }, orderBy: { arrivalDate: 'asc' } }),
     db.roomAssignment.findMany({ where: { OR: [{ expectedCheckOut: start }, { actualCheckOut: start }] }, include: { room: true, stay: { include: { guest: true } } } }),
     db.room.count({ where: { status: 'OCCUPIED', active: true } }),
@@ -19,8 +19,31 @@ reportsRouter.get('/dashboard', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), as
     db.stay.count({ where: { status: 'IN_HOUSE' } }),
     db.payment.aggregate({ where: { receivedAt: { gte: start, lt: end }, OR: [{ note: null }, { note: { not: 'Reservation deposit' } }] }, _sum: { amount: true } }),
     db.reservation.aggregate({ where: { depositReceivedAt: { gte: start, lt: end }, depositAmount: { gt: 0 } }, _sum: { depositAmount: true } }),
+    db.roomAssignment.findMany({
+      where: {
+        checkInDate: { lte: start },
+        OR: [
+          { status: 'IN_HOUSE', expectedCheckOut: { gt: start } },
+          { status: 'CHECKED_OUT', actualCheckOut: { gt: start } },
+          { status: 'CHECKED_OUT', actualCheckOut: null, expectedCheckOut: { gt: start } },
+        ],
+      },
+      include: { room: true, stay: { include: { guest: true, room: true, folio: true } } },
+      orderBy: [{ checkInDate: 'asc' }, { createdAt: 'asc' }],
+    }),
   ]);
-  res.json({ date, arrivals, departures: departures.map(assignment => ({ ...assignment, guest: assignment.stay.guest, room: assignment.room, checkInAt: assignment.checkInDate })), occupancy: { occupied, total: rooms.length, percent: rooms.length ? Math.round(occupied / rooms.length * 100) : 0 }, inHouse, paymentsToday: Number(payments._sum.amount ?? 0) + Number(deposits._sum.depositAmount ?? 0), rooms });
+  const guestsOnDate = new Map<string, { stay: typeof datedAssignments[number]['stay']; assignments: typeof datedAssignments }>();
+  for (const assignment of datedAssignments) {
+    const record = guestsOnDate.get(assignment.stay.guestId) ?? { stay: assignment.stay, assignments: [] };
+    record.assignments.push(assignment);
+    guestsOnDate.set(assignment.stay.guestId, record);
+  }
+  const inHouseGuests = [...guestsOnDate.values()].map(({ stay, assignments }) => ({
+    ...stay,
+    room: assignments[0]?.room ?? stay.room,
+    assignments: assignments.map(({ room, id, stayId, roomId, checkInDate, expectedCheckOut, actualCheckOut, status, nightlyRate }) => ({ id, stayId, roomId, room, checkInDate, expectedCheckOut, actualCheckOut, status, nightlyRate })),
+  }));
+  res.json({ date, arrivals, departures: departures.map(assignment => ({ ...assignment, guest: assignment.stay.guest, room: assignment.room, checkInAt: assignment.checkInDate })), occupancy: { occupied, total: rooms.length, percent: rooms.length ? Math.round(occupied / rooms.length * 100) : 0 }, inHouse, inHouseGuests, paymentsToday: Number(payments._sum.amount ?? 0) + Number(deposits._sum.depositAmount ?? 0), rooms });
 });
 reportsRouter.get('/revenue', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), async (req, res) => {
   const d = z.object({ from: z.string().date(), to: z.string().date() }).parse(req.query);

@@ -182,7 +182,7 @@ export function Overview({
         <Card className="stays-card">
           <SectionHeading
             title="Guests in-house"
-            meta={`${data.inHouse} active stays`}
+            meta={`${data.inHouseGuests.length} guests on ${dateLabel(date, { month: "short", day: "numeric", year: "numeric" })}`}
             action={
               <button
                 className="text-button"
@@ -196,7 +196,7 @@ export function Overview({
               </button>
             }
           />
-          <InHouseMini openFolio={openFolio} />
+          <InHouseMini stays={data.inHouseGuests} openFolio={openFolio} />
         </Card>
         <Card className="quick-card">
           <div className="quick-heading">
@@ -253,19 +253,17 @@ export function StatCard({
   );
 }
 
-export function InHouseMini({ openFolio }: { openFolio: (s: Stay) => void }) {
-  const { data, loading } = useLoad<Stay[]>("/stays/in-house");
-  if (loading) return <Loading />;
-  if (!data?.length)
+export function InHouseMini({ stays, openFolio }: { stays: Stay[]; openFolio: (s: Stay) => void }) {
+  if (!stays.length)
     return (
       <Empty
-        title="No guests checked in"
-        copy="Checked-in guests will appear here."
+        title="No guests stayed on this date"
+        copy="Choose another date to review its in-house guests."
       />
     );
   return (
     <div className="mini-stay-list">
-      {data.slice(0, 4).map((s) => (
+      {stays.slice(0, 4).map((s) => (
         <button className="mini-stay" key={s.id} onClick={() => openFolio(s)}>
           <span className="avatar avatar-guest">
             {s.guest.firstName[0]}
@@ -274,7 +272,7 @@ export function InHouseMini({ openFolio }: { openFolio: (s: Stay) => void }) {
           <span className="mini-stay-name">
             <strong>{guestName(s.guest)}</strong>
             <small>
-              {s.assignments?.length ? s.assignments.map((assignment) => `Room ${assignment.room.number} · ${dateLabel(assignment.expectedCheckOut)}`).join(" · ") : `Room ${s.room.number} · departs ${dateLabel(s.expectedCheckOut)}`}
+              {s.assignments?.length ? s.assignments.map((assignment) => `Room ${assignment.room.number} · out ${dateLabel(assignment.actualCheckOut ?? assignment.expectedCheckOut)}`).join(" · ") : `Room ${s.room.number} · departs ${dateLabel(s.expectedCheckOut)}`}
             </small>
           </span>
           <ChevronRight size={16} />

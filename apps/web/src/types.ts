@@ -106,6 +106,7 @@ export type Dashboard = {
   departures: Stay[];
   occupancy: { occupied: number; total: number; percent: number };
   inHouse: number;
+  inHouseGuests: Stay[];
   paymentsToday: number;
   rooms: Room[];
 };

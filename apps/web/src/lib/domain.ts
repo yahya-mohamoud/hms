@@ -10,6 +10,7 @@ export const statusLabels: Record<string, string> = {
   MOBILE_MONEY: "Mobile money",
   CARD: "Card",
   BANK_TRANSFER: "Bank transfer",
+  EMPLOYEE_ID: "Employee ID",
   AVAILABLE: "Available",
   OCCUPIED: "Occupied",
   DIRTY: "Dirty",

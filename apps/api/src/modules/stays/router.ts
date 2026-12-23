@@ -63,7 +63,7 @@ staysRouter.post('/check-in', allowRoles('ADMIN','MANAGER','RECEPTIONIST'), asyn
   const d = z.object({
     reservationId: z.string().optional(), guestId: z.string().optional(), guest: z.object({ firstName: z.string().min(1), lastName: z.string().min(1), phone: z.string().optional(), nationality: z.string().optional() }).optional(),
     rooms: z.array(assignmentInput).min(1).max(12).optional(), roomId: z.string().optional(), expectedCheckOut: daySchema.optional(), nightlyRate: z.number().nonnegative().refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8, 'Use no more than two decimal places').optional(),
-    adults: z.number().int().min(1).default(1), children: z.number().int().min(0).default(0), idType: z.enum(['NATIONAL_ID','PASSPORT','DRIVERS_LICENSE','OTHER']).optional(), idNumber: z.string().max(100).optional(), notes: z.string().max(2000).optional(),
+    adults: z.number().int().min(1).default(1), children: z.number().int().min(0).default(0), idType: z.enum(['NATIONAL_ID','PASSPORT','DRIVERS_LICENSE','EMPLOYEE_ID','OTHER']).optional(), idNumber: z.string().max(100).optional(), notes: z.string().max(2000).optional(),
   }).refine(x => !!x.reservationId || !!x.guestId || !!x.guest, 'Choose a reservation or guest').refine(x => x.rooms?.length || (x.roomId && x.expectedCheckOut), 'Choose at least one room and expected departure').parse(req.body);
   const requestedRooms = d.rooms?.length ? d.rooms : [{ roomId: d.roomId!, expectedCheckOut: d.expectedCheckOut!, nightlyRate: d.nightlyRate }];
   if (new Set(requestedRooms.map(x => x.roomId)).size !== requestedRooms.length) throw new HttpError(400, 'Each selected room must be different');

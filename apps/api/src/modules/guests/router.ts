@@ -7,7 +7,7 @@ import { unionNightCount } from '../../lib/date-only.js';
 
 export const guestsRouter = Router();
 guestsRouter.use(allowRoles('ADMIN','MANAGER','RECEPTIONIST'));
-const guestInput = z.object({ firstName: z.string().trim().min(1).max(80), lastName: z.string().trim().min(1).max(80), phone: z.string().max(40).optional().nullable(), email: z.string().email().optional().nullable(), nationality: z.string().max(60).optional().nullable(), idType: z.enum(['NATIONAL_ID','PASSPORT','DRIVERS_LICENSE','OTHER']).optional().nullable(), idNumber: z.string().max(100).optional().nullable(), preferences: z.string().max(1000).optional().nullable(), notes: z.string().max(2000).optional().nullable() });
+const guestInput = z.object({ firstName: z.string().trim().min(1).max(80), lastName: z.string().trim().min(1).max(80), phone: z.string().max(40).optional().nullable(), email: z.string().email().optional().nullable(), nationality: z.string().max(60).optional().nullable(), idType: z.enum(['NATIONAL_ID','PASSPORT','DRIVERS_LICENSE','EMPLOYEE_ID','OTHER']).optional().nullable(), idNumber: z.string().max(100).optional().nullable(), preferences: z.string().max(1000).optional().nullable(), notes: z.string().max(2000).optional().nullable() });
 guestsRouter.get('/', async (req, res) => {
   const q = String(req.query.q ?? '').trim();
   const terms = q.split(/\s+/).filter(Boolean);
