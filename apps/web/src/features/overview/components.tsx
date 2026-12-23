@@ -2,8 +2,8 @@ import { Loading, ErrorPanel, PageTitle, Card, SectionHeading, Empty } from "../
 import { useLoad } from "../../hooks/useLoad";
 import { shiftDay, money, guestName, dateLabel, statusLabels } from "../../lib/domain";
 import { type Reservation, type Stay, type Dashboard } from "../../types";
-import { ChevronLeft, ChevronRight, BedDouble, DoorOpen, LogOut, CircleDollarSign, Sparkles } from "lucide-react";
-import { type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, BedDouble, DoorOpen, LogOut, CircleDollarSign, Sparkles } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 
 export function Overview({
   date,
@@ -196,7 +196,7 @@ export function Overview({
               </button>
             }
           />
-          <InHouseMini stays={data.inHouseGuests} openFolio={openFolio} />
+          <InHouseMini stays={data.inHouseGuests} date={date} openFolio={openFolio} />
         </Card>
         <Card className="quick-card">
           <div className="quick-heading">
@@ -253,7 +253,9 @@ export function StatCard({
   );
 }
 
-export function InHouseMini({ stays, openFolio }: { stays: Stay[]; openFolio: (s: Stay) => void }) {
+export function InHouseMini({ stays, date, openFolio }: { stays: Stay[]; date: string; openFolio: (s: Stay) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => setExpanded(false), [date]);
   if (!stays.length)
     return (
       <Empty
@@ -263,7 +265,7 @@ export function InHouseMini({ stays, openFolio }: { stays: Stay[]; openFolio: (s
     );
   return (
     <div className="mini-stay-list">
-      {stays.slice(0, 4).map((s) => (
+      {stays.slice(0, expanded ? stays.length : 4).map((s) => (
         <button className="mini-stay" key={s.id} onClick={() => openFolio(s)}>
           <span className="avatar avatar-guest">
             {s.guest.firstName[0]}
@@ -278,6 +280,17 @@ export function InHouseMini({ stays, openFolio }: { stays: Stay[]; openFolio: (s
           <ChevronRight size={16} />
         </button>
       ))}
+      {stays.length > 4 && (
+        <button
+          type="button"
+          className="text-button mini-stay-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          {expanded ? "See Less" : "See More"}
+        </button>
+      )}
     </div>
   );
 }
